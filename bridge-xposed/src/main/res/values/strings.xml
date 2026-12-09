@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Watch4LauncherBridge</string>
+    <string name="xposed_desc">OWW211 A.142 Watch 4 Pro Launcher compatibility bridge (INotification, PowerConsumer, MCU widget filter, watchface trust, MCU WidgetColor ACK, 3Pro stock MCU Control Center layout, optional vector_status)</string>
+</resources>
