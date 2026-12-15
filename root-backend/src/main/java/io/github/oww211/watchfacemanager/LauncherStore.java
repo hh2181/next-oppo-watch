@@ -793,11 +793,20 @@ final class LauncherStore {
         if (!compat.ok) {
             throw new IllegalStateException(compat.message);
         }
-        WatchfacePaths.CmdResult res = WatchfacePaths.runCommand(
-            "/system/bin/pm", "install", "-r", "-d", apkFile.getAbsolutePath());
+        long apkSize = apkFile.length();
+        if (apkSize <= 0L) {
+            throw new IllegalArgumentException("APK 文件为空: " + apkPath);
+        }
+        // Stream via anonymous pipe instead of passing the /sdcard path directly so system_server
+        // never opens a fuse:file path or raw FD under SELinux Enforcing.
+        WatchfacePaths.CmdResult res = WatchfacePaths.runCommandWithInput(
+            apkFile,
+            80,
+            "/system/bin/cmd", "package", "install", "-r", "-d", "--user", "0",
+            "-S", Long.toString(apkSize));
         String combined = (res.stdout + "\n" + res.stderr).trim();
         if (res.exitCode != 0 || !combined.contains("Success")) {
-            throw new IllegalStateException("pm install 失败: " + combined);
+            throw new IllegalStateException("安装 APK 失败: " + combined);
         }
 
         // Re-query PackageManager after install to get the canonical WATCH_FACE_SERVICE class

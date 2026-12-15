@@ -21,7 +21,7 @@ jobs:
           [ -x "$SDKMANAGER" ] || SDKMANAGER="sdkmanager"
           { yes || true; } | "$SDKMANAGER" --licenses >/dev/null
           { yes || true; } | "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
-      - run: bash gradlew :app:assembleFossDebug :bridge-xposed:assembleDebug :shared-protocol:test :app:lintFossDebug :bridge-xposed:lintDebug
+      - run: bash gradlew :app:assembleFossDebug :bridge-xposed:assembleDebug :shared-protocol:test :root-activator:testDebugUnitTest :root-backend:testDebugUnitTest :app:lintFossDebug :root-activator:lintDebug :bridge-xposed:lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: next-oppo-watch-debug

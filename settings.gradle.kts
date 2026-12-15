@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NextOPPO Watch"
-include(":app", ":root-backend", ":shared-protocol", ":bridge-xposed")
+include(":app", ":root-activator", ":root-backend", ":shared-protocol", ":bridge-xposed")

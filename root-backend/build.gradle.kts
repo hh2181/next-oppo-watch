@@ -10,4 +10,7 @@ android {
     }
 }
 
-dependencies { api(project(":shared-protocol")) }
+dependencies {
+    api(project(":shared-protocol"))
+    testImplementation("junit:junit:4.13.2")
+}

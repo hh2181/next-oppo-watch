@@ -13,6 +13,7 @@ import java.util.EnumMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import io.github.nextoppowatch.activator.ActivationState;
 import io.github.nextoppowatch.protocol.ReleaseAsset;
 import io.github.nextoppowatch.protocol.ReleaseDownload;
 
@@ -32,6 +33,7 @@ final class ReleaseDownloads {
     }
 
     private static ReleaseDownloads instance;
+    private final Context appContext;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final EnumMap<ReleaseAsset, Status> statuses = new EnumMap<>(ReleaseAsset.class);
@@ -48,6 +50,7 @@ final class ReleaseDownloads {
 
     @SuppressWarnings("deprecation")
     private ReleaseDownloads(Context context) {
+        this.appContext = context.getApplicationContext();
         File external = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
         directory = external == null ? new File(context.getFilesDir(), "downloads") : external;
         File publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -85,6 +88,11 @@ final class ReleaseDownloads {
             set(asset, State.CHECKING, 0, "");
             executor.execute(() -> {
                 File matched = ReleaseDownload.findVerified(asset, searchDirs);
+                if (matched != null && asset == ReleaseAsset.MAGISK) {
+                    try {
+                        ActivationState.ensureMagiskCacheFromApk(appContext, matched);
+                    } catch (IOException ignored) { }
+                }
                 handler.post(() -> {
                     if (matched != null) {
                         resolvedFiles.put(asset, matched);
@@ -112,6 +120,11 @@ final class ReleaseDownloads {
                 ReleaseDownload.fetch(asset, directory,
                         percent -> post(asset, State.DOWNLOADING, percent, ""));
                 File saved = new File(directory, asset.fileName);
+                if (asset == ReleaseAsset.MAGISK) {
+                    try {
+                        ActivationState.ensureMagiskCacheFromApk(appContext, saved);
+                    } catch (IOException ignored) { }
+                }
                 handler.post(() -> {
                     resolvedFiles.put(asset, saved);
                     set(asset, State.READY, 100, "已下载 · SHA-256 通过");

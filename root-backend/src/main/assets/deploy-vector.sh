@@ -30,7 +30,7 @@ script_sha=85b19514d4f7834a86bec2f4f3fe15af2ffe42658d75d6c5ccd2c9e80a3e9b44
 
 [ -f /debug_ramdisk/cleanlibs/liblog.so ] &&
     [ "$(sha256sum /debug_ramdisk/cleanlibs/liblog.so | cut -d ' ' -f 1)" = "$clean_liblog_sha" ] ||
-    fail '缺少 TapRoot 提供的干净 liblog.so'
+    fail '缺少干净 liblog.so，请先重新激活 Root'
 
 if pidof vectord >/dev/null 2>&1; then
     fail 'Vector 正在运行，请冷重启进入安全 Root 后再重新部署'
@@ -114,7 +114,9 @@ else
 fi
 if [ "$need_magisk_install" = 1 ]; then
     magisk_size=$(wc -c < "$stage/magisk.apk" | tr -d ' \n')
-    magisk_out=$(cmd package install -r --user 0 -S "$magisk_size" < "$stage/magisk.apk" 2>&1 || true)
+    # Stream via anonymous pipe so system_server never receives an app_data_file FD under SELinux Enforcing.
+    # shellcheck disable=SC2002
+    magisk_out=$(cat "$stage/magisk.apk" 2>/dev/null | cmd package install -r --user 0 -S "$magisk_size" 2>&1 || true)
     case "$magisk_out" in
         *Success*) magisk_app_state=installed ;;
         *INSTALL_FAILED_VERSION_DOWNGRADE*) magisk_app_state=existing ;;
@@ -127,7 +129,8 @@ fi
 manager_state=existing
 if ! pm path --user 0 org.matrix.vector.manager >/dev/null 2>&1; then
     apk_size=$(wc -c < "$mod/manager.apk" | tr -d ' \n')
-    install_out=$(cmd package install -r --user 0 -S "$apk_size" < "$mod/manager.apk" 2>&1 || true)
+    # shellcheck disable=SC2002
+    install_out=$(cat "$mod/manager.apk" 2>/dev/null | cmd package install -r --user 0 -S "$apk_size" 2>&1 || true)
     case "$install_out" in
         *Success*) manager_state=installed ;;
         *) fail "Vector 管理器安装失败：$install_out" ;;

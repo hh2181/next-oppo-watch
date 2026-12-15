@@ -141,8 +141,12 @@ final class DirectRoot implements AutoCloseable {
     }
     private TreeSet<String> defaults()throws Exception{
         String apk=context.getPackageManager().getApplicationInfo(Config.PKG,0).sourceDir;
-        try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(apk);InputStream in=z.getInputStream(z.getEntry("assets/notification-defaults.json"));ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
-            byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);return set(new JSONArray(bytes.toString("UTF-8")));
+        try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(apk)){
+            java.util.zip.ZipEntry entry=z.getEntry("assets/notification-defaults.json");
+            if(entry==null)throw new IOException("缺少内置默认通知名单资源");
+            try(InputStream in=z.getInputStream(entry);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+                byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);return set(new JSONArray(bytes.toString("UTF-8")));
+            }
         }
     }
     private static TreeSet<String> set(JSONArray a){TreeSet<String> s=new TreeSet<>();if(a!=null)for(int i=0;i<a.length();i++)s.add(a.optString(i));return s;}

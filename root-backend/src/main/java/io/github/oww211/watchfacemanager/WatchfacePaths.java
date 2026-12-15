@@ -15,6 +15,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -614,6 +616,92 @@ final class WatchfacePaths {
         String err = readStreamUtf8(p.getErrorStream());
         int code = p.waitFor();
         return new CmdResult(code, out, err);
+    }
+
+    static CmdResult runCommandWithInput(File inputFile, int timeoutSeconds, String... args)
+            throws IOException, InterruptedException {
+        if (inputFile != null && !inputFile.isFile()) {
+            throw new IOException("输入文件不存在: " + inputFile.getAbsolutePath());
+        }
+        // Stream via an anonymous pipe instead of ProcessBuilder.redirectInput(File) so Binder
+        // never passes a fuse:file or adb_data_file FD to system_server under SELinux Enforcing.
+        Process p = new ProcessBuilder(args).redirectErrorStream(true).start();
+        final IOException[] writeError = new IOException[1];
+        final boolean[] writeFinished = new boolean[1];
+        final IOException[] readError = new IOException[1];
+        final String[] outputHolder = new String[] {""};
+        Thread writer = null;
+        Thread reader = new Thread(() -> {
+            try {
+                outputHolder[0] = readStreamUtf8(p.getInputStream());
+            } catch (IOException e) {
+                readError[0] = e;
+            }
+        }, "cmd-stdout-reader");
+        reader.setDaemon(true);
+        try {
+            reader.start();
+            if (inputFile == null) {
+                p.getOutputStream().close();
+                writeFinished[0] = true;
+            } else {
+                writer = new Thread(() -> {
+                    try (InputStream in = new FileInputStream(inputFile);
+                         OutputStream out = p.getOutputStream()) {
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                        writeFinished[0] = true;
+                    } catch (IOException e) {
+                        writeError[0] = e;
+                    }
+                }, "cmd-stdin-writer");
+                writer.setDaemon(true);
+                writer.start();
+            }
+
+            if (!p.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new IOException("命令执行超时 (" + timeoutSeconds + "s)");
+            }
+            reader.join(2000);
+            if (writer != null) {
+                writer.join(2000);
+            }
+            int code = p.exitValue();
+            if (readError[0] != null && outputHolder[0].isEmpty()) {
+                throw readError[0];
+            }
+            if (code == 0 && !writeFinished[0] && writeError[0] != null) {
+                throw writeError[0];
+            }
+            return new CmdResult(code, outputHolder[0], "");
+        } finally {
+            if (p.isAlive()) {
+                p.destroyForcibly();
+            }
+            try {
+                p.getOutputStream().close();
+            } catch (IOException ignored) {
+            }
+            if (writer != null && writer.isAlive()) {
+                try {
+                    writer.join(1000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (reader.isAlive()) {
+                try {
+                    reader.join(1000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
     }
 
     static CmdResult runShell(String script) throws IOException, InterruptedException {

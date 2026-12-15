@@ -24,7 +24,6 @@ import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import io.github.oww211.watchfacemanager.LauncherDatabase.Generation;
@@ -40,7 +39,11 @@ final class DesktopSwitch {
     private static final long MIN_BRIDGE_VERSION_CODE = 6L;
     private static final String CLI = "/data/adb/modules/zygisk_vector/cli";
     private static final String INSTALL_PROP = "persist.sys.oplus.install";
-    private static final String RESETPROP = "/debug_ramdisk/resetprop";
+    private static final String[] RESETPROP_CANDIDATES = {
+            "/debug_ramdisk/resetprop",
+            "/sbin/resetprop",
+            "/system/xbin/resetprop"
+    };
     private static final File PAYLOADS = new File("/data/media/0/Launcher");
     private static final File ROOT = new File("/data/adb/nextoppowatch/launcher");
     private static final File WORK = new File(ROOT, "work");
@@ -120,7 +123,7 @@ final class DesktopSwitch {
         Generation before = installed();
         if (before == null) throw new IOException("当前桌面版本不受支持");
         if (!packageExists("com.ss.squarehome2")) throw new IOException("请先安装 SquareLauncher");
-        if (!new File(RESETPROP).canExecute()) throw new IOException("缺少系统开关恢复工具");
+        if (findResetprop() == null) throw new IOException("缺少系统开关恢复工具");
         BridgeInfo initialBridge = target == Generation.WATCH_4 ? requireBridge() : new BridgeInfo("", "");
         remove(WORK);
         directory(WORK);
@@ -389,10 +392,22 @@ final class DesktopSwitch {
 
     private static String getProperty() throws Exception { return command(5, "getprop", INSTALL_PROP); }
 
+    private static String findResetprop() {
+        for (String candidate : RESETPROP_CANDIDATES) {
+            if (new File(candidate).canExecute()) return candidate;
+        }
+        return null;
+    }
+
     private static void restoreProperty(String before) throws Exception {
         if (getProperty().equals(before)) return;
-        if (before.isEmpty()) command(5, RESETPROP, "-p", "--delete", INSTALL_PROP);
-        else command(5, "setprop", INSTALL_PROP, before);
+        if (before.isEmpty()) {
+            String resetprop = findResetprop();
+            if (resetprop == null) throw new IOException("缺少系统开关恢复工具");
+            command(5, resetprop, "-p", "--delete", INSTALL_PROP);
+        } else {
+            command(5, "setprop", INSTALL_PROP, before);
+        }
         if (!getProperty().equals(before)) throw new IOException("系统安装开关未恢复");
     }
 
@@ -572,22 +587,19 @@ final class DesktopSwitch {
     private static String command(int timeout, String... args) throws Exception { return command(null, timeout, args); }
 
     private static String command(File input, int timeout, String... args) throws Exception {
-        List<String> argv = new ArrayList<>(Arrays.asList("/system/bin/timeout", Integer.toString(timeout)));
-        argv.addAll(Arrays.asList(args));
-        ProcessBuilder builder = new ProcessBuilder(argv).redirectErrorStream(true);
-        if (input != null) builder.redirectInput(input);
-        java.lang.Process process = builder.start();
+        String label = String.join(" ", Arrays.copyOf(args, Math.min(args.length, 2)));
+        WatchfacePaths.CmdResult result;
         try {
-            if (input == null) process.getOutputStream().close();
-            String output = WatchfacePaths.readStreamUtf8(process.getInputStream()).trim();
-            if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) {
-                throw new IOException(String.join(" ", Arrays.copyOf(args, Math.min(args.length, 2))) + " 执行失败"
-                        + (output.isEmpty() ? "" : "：" + output.substring(0, Math.min(220, output.length()))));
-            }
-            return output;
-        } finally {
-            process.destroy();
+            result = WatchfacePaths.runCommandWithInput(input, timeout, args);
+        } catch (IOException error) {
+            throw new IOException(label + " 执行失败：" + error.getMessage(), error);
         }
+        String output = result.stdout.trim();
+        if (result.exitCode != 0) {
+            throw new IOException(label + " 执行失败"
+                    + (output.isEmpty() ? "" : "：" + output.substring(0, Math.min(220, output.length()))));
+        }
+        return output;
     }
 
     private static void report(String status, String message) throws Exception {

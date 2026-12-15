@@ -12,8 +12,9 @@ android {
         applicationId = "io.github.nextoppowatch.app"
         minSdk = 27
         targetSdk = 28
-        versionCode = 9
-        versionName = "0.2.0"
+        versionCode = 10
+        versionName = "0.3.0"
+        ndk { abiFilters += "armeabi-v7a" }
     }
     flavorDimensions += "distribution"
     productFlavors { create("foss") { dimension = "distribution" } }
@@ -21,13 +22,19 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
     lint {
         // This sideload build keeps the target level of both A.142 tools.
         disable += "ExpiredTargetSdkVersion"
     }
 }
 
-dependencies { implementation(project(":root-backend")) }
+dependencies {
+    implementation(project(":root-backend"))
+    implementation(project(":root-activator"))
+}
 
 abstract class StageBridge : DefaultTask() {
     @get:InputDirectory abstract val apkDirectory: DirectoryProperty

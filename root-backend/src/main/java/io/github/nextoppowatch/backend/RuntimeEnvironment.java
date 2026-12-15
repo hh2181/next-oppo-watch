@@ -43,7 +43,7 @@ public final class RuntimeEnvironment {
 
     public String deployVector(File magiskApk, File vectorZip) throws IOException, InterruptedException {
         DeviceCompatibility.requireSupported();
-        if (!hasSu()) throw new IOException("请先在 TapRoot 中激活 Root");
+        if (!hasSu()) throw new IOException("请先在「启动」页激活 Root");
         File stage = new File(context.getCacheDir(), "vector-deploy");
         deleteRecursively(stage);
         if (!stage.mkdirs()) throw new IOException("无法创建 Vector 暂存目录");
@@ -83,6 +83,50 @@ public final class RuntimeEnvironment {
             if (installedMagisk) return "部署完成并已安装 Magisk 30.7，请返回「启动」页激活";
             if (installedManager) return "部署完成并已安装 Vector 管理器，请返回「启动」页激活";
             return "部署完成，请返回「启动」页激活";
+        } finally {
+            deleteRecursively(stage);
+        }
+    }
+
+    public String installCompanionBridge() throws IOException, InterruptedException {
+        DeviceCompatibility.requireSupported();
+        if (!hasSu()) throw new IOException("请先在「启动」页激活 Root");
+        File stage = new File(context.getCacheDir(), "bridge-install");
+        deleteRecursively(stage);
+        if (!stage.mkdirs()) throw new IOException("无法创建桥接暂存目录");
+        File apk = new File(stage, "next-watch4-bridge.apk");
+        try {
+            try (InputStream in = context.getAssets().open("companion/next-watch4-bridge.apk");
+                 FileOutputStream out = new FileOutputStream(apk)) {
+                byte[] buffer = new byte[32768];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                out.getFD().sync();
+            }
+            if (!apk.isFile() || apk.length() <= 0) {
+                throw new IOException("内置桌面桥接包缺失或为空");
+            }
+            String script = "set -eu\n"
+                    + "apk=" + quote(apk.getAbsolutePath()) + "\n"
+                    + "[ -f \"$apk\" ] || { echo '内置桌面桥接包缺失' >&2; exit 1; }\n"
+                    + "size=$(wc -c < \"$apk\" | tr -d ' \\n')\n"
+                    + "out=$(cat \"$apk\" 2>/dev/null | cmd package install -r --user 0 -S \"$size\" 2>&1 || true)\n"
+                    + "case \"$out\" in\n"
+                    + "  *Success*) printf 'NOW_BRIDGE_INSTALL=installed\\n' ;;\n"
+                    + "  *INSTALL_FAILED_VERSION_DOWNGRADE*) printf 'NOW_BRIDGE_INSTALL=newer\\n' ;;\n"
+                    + "  *INSTALL_FAILED_UPDATE_INCOMPATIBLE*) printf '本机已有不同签名的桌面桥接，请先卸载旧版 io.github.nextoppowatch.bridge 后重试\\n' >&2; exit 1 ;;\n"
+                    + "  *) printf '桌面桥接安装失败：%s\\n' \"$out\" >&2; exit 1 ;;\n"
+                    + "esac\n";
+            String output = root(script, false, 60);
+            for (String line : output.split("\\r?\\n")) {
+                if ("NOW_BRIDGE_INSTALL=installed".equals(line.trim())) {
+                    return "桌面桥接已安装，请在 Vector 管理器中仅勾选 OPPO 桌面";
+                }
+                if ("NOW_BRIDGE_INSTALL=newer".equals(line.trim())) {
+                    return "本机已安装更新版本的桌面桥接";
+                }
+            }
+            throw new IOException(output.isEmpty() ? "桌面桥接安装未返回完成状态" : output);
         } finally {
             deleteRecursively(stage);
         }
@@ -165,7 +209,7 @@ public final class RuntimeEnvironment {
     private String root(String command, boolean preserveLog, int timeoutSeconds)
             throws IOException, InterruptedException {
         DeviceCompatibility.requireSupported();
-        if (!hasSu()) throw new IOException("请先在 TapRoot 中激活 Root");
+        if (!hasSu()) throw new IOException("请先在「启动」页激活 Root");
         Process process = new ProcessBuilder(SU, "--mount-master", "-c", command)
                 .redirectErrorStream(true).start();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
